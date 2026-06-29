@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no, viewport-fit=cover">
+    <title>LINE × OMGkawaiiAngel Voice Room</title>
+    <script src="https://cdn.bootcdn.net/ajax/libs/mqtt/4.2.8/mqtt.min.js"></script>
+    <script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js"></script>
+    
+    <style>
+        :root {
+            --line-cyan: #4cc3e6; /* 截图顶部标志性天蓝色 */
+            --line-text-dark: #2c3e50;
+            --line-bg-gray: #f4f7f9;
+            --purple-nav: #ebdffd; /* 截图底部复古粉紫色 */
+            --neon-pink: #ff007f;
+            --neon-cyan: #00ffff;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", Arial, sans-serif; 
+            background-color: #e6eef2; color: #333; 
+            height: 100dvh; display: flex; justify-content: center; align-items: center; overflow: hidden; 
+            -webkit-user-select: none; user-select: none;
+        }
+        input { -webkit-user-select: text; user-select: text; }
+
+        /* 1. 糖糖风格登录登记档案 */
+        .login-overlay { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: linear-gradient(180deg, var(--line-cyan) 0%, #ffffff 100%); z-index: 9999; 
+            display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 20px; 
+        }
+        .login-box { 
+            width: 100%; max-width: 360px; background: #fff; padding: 30px 25px; 
+            border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); display: flex; flex-direction: column; gap: 20px;
+        }
+        .login-box h2 { text-align: center; font-size: 20px; color: var(--line-text-dark); }
+        .avatar-preview-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        .avatar-box {
+            width: 76px; height: 76px; border-radius: 50%; border: 2px dashed var(--line-cyan);
+            display: flex; justify-content: center; align-items: center; overflow: hidden; background: #f0f4f7; cursor: pointer;
+        }
+        .avatar-box img { width: 100%; height: 100%; object-fit: cover; }
+        .avatar-box svg { width: 36px; height: 36px; fill: #b2b2b2; }
+        .nickname-input { 
+            width: 100%; background: #f4f7f9; border: 1px solid #dbe3e7; 
+            padding: 13px; border-radius: 10px; color: #333; font-size: 14px; outline: none; text-align: center; 
+        }
+        .enter-btn { 
+            background: var(--line-cyan); color: white; border: none; padding: 14px; 
+            font-size: 15px; font-weight: bold; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 12px rgba(76,195,230,0.3);
+        }
+
+        /* 2. 主视窗布局容器 */
+        .room-container { 
+            width: 100%; height: 100dvh; background: #ffffff;
+            display: flex; flex-direction: column; position: relative; overflow: hidden; 
+        }
+        @media (min-width: 768px) { 
+            .room-container { width: 414px; height: 845px; border-radius: 16px; box-shadow: 0 15px 50px rgba(0,0,0,0.1); border: 1px solid #d0dbe0; } 
+        }
+
+        /* 3. 完美还原：天蓝色头部区域 */
+        .header-profile-section {
+            background: var(--line-cyan); padding: 10px 20px 20px 20px; color: #fff; flex-shrink: 0; position: relative;
+        }
+        
+        /* 💡 截图特色还原：顶置黑色声网灵动岛 */
+        .dynamic-island {
+            width: 160px; height: 30px; background: #000000; border-radius: 15px; margin: 0 auto 15px auto;
+            display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 11px; color: #fff;
+            cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.2); transition: all 0.2s;
+        }
+        .dynamic-island:active { transform: scale(0.96); }
+        .island-dot { width: 6px; height: 6px; background: #ffb703; border-radius: 50%; }
+        .island-dot.active { background: #00ffcc; animation: pulse 1s infinite; }
+
+        .header-user-row { display: flex; justify-content: space-between; align-items: flex-start; margin-top: 5px; }
+        .header-info-left h2 { font-size: 21px; font-weight: bold; text-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .header-info-left p { font-size: 12px; opacity: 0.85; margin-top: 4px; font-weight: 300; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        
+        .header-avatar-right { position: relative; width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 2px solid #fff; overflow: hidden; }
+        .header-avatar-right img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* 4. 完美还原：LINE 下拉通知栏 -> 重构为调音台面板 */
+        .line-notice-dropdown {
+            background: #ffffff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid #edf2f5; font-size: 13px; color: var(--line-text-dark); font-weight: 500; cursor: pointer; flex-shrink: 0;
+        }
+        .volume-pane {
+            background: #f8fafb; padding: 12px 20px; display: none; flex-direction: column; gap: 10px; border-bottom: 1px solid #e2ebf0; flex-shrink: 0;
+        }
+        .volume-row { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #666; }
+        .volume-row span { width: 70px; }
+        .vol-slider { flex: 1; accent-color: var(--line-cyan); height: 4px; cursor: pointer; }
+
+        /* 5. 完美还原：流式行麦位列表（对应好友与群组列表展示） */
+        .seats-list-container {
+            background: #ffffff; display: flex; flex-direction: column; flex-shrink: 0; border-bottom: 6px solid #f4f7f9;
+        }
+        .list-section-title { font-size: 11px; color: #8e9aa2; padding: 8px 16px 4px 16px; font-weight: bold; }
+        
+        .seat-row-item {
+            display: flex; align-items: center; justify-content: space-between; padding: 10px 16px;
+            border-bottom: 1px solid #f6f9fa; cursor: pointer; position: relative;
+        }
+        .seat-row-item:active { background: #fafbfc; }
+        .seat-left-info { display: flex; align-items: center; gap: 12px; }
+        
+        .seat-avatar-container {
+            width: 42px; height: 42px; border-radius: 50%; background: #eef2f5;
+            position: relative; display: flex; justify-content: center; align-items: center; border: 2px solid transparent;
+        }
+        .seat-avatar-container img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+        .seat-avatar-container svg { width: 24px; height: 24px; fill: #ccd6dd; }
+        
+        /* 连麦说话状态：还原LINE语音振幅青绿框 */
+        .seat-row-item.speaking .seat-avatar-container {
+            border-color: #06C755; box-shadow: 0 0 8px rgba(6,199,85,0.4);
+        }
+        .seat-meta-text h4 { font-size: 13.5px; font-weight: 600; color: #111; }
+        .seat-meta-text p { font-size: 11px; color: #8e9aa2; margin-top: 2px; }
+        
+        .seat-status-right { font-size: 11px; color: #b2b2b2; display: flex; align-items: center; gap: 4px; }
+        .seat-pop-txt { position: absolute; right: 40px; background: var(--neon-pink); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 8px; display: none; font-weight: bold; animation: popBounce 0.3s ease; }
+
+        /* 6. 高清集成的公屏对话区 */
+        .chat-area { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; background: #f4f7f9; -webkit-overflow-scrolling: touch; }
+        .msg-system { background: rgba(76,195,230,0.08); border: 1px solid rgba(76,195,230,0.2); color: #29a0c4; align-self: center; font-size: 11px; padding: 5px 12px; border-radius: 12px; text-align: center; width: 92%; }
+        .msg-superchat { background: linear-gradient(135deg, #ff0055, var(--neon-purple)); border: 1px solid #fff; color: #fff; align-self: center; font-size: 12px; padding: 8px 14px; border-radius: 12px; width: 92%; box-shadow: 0 4px 12px rgba(255,0,85,0.25); font-weight: bold; }
+        
+        .bubble-container { display: flex; gap: 8px; max-width: 85%; }
+        .bubble-container.self { align-self: flex-end; flex-direction: row-reverse; }
+        .bubble-container.other { align-self: flex-start; }
+        .bubble-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+        .bubble-main-wrap { display: flex; flex-direction: column; gap: 2px; }
+        .bubble-container.self .bubble-main-wrap { align-items: flex-end; }
+        .bubble-name { font-size: 11px; color: #8e9aa2; margin-left: 2px; }
+        .bubble-content { padding: 9px 12px; border-radius: 14px; font-size: 13.5px; line-height: 1.4; word-break: break-all; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .bubble-container.other .bubble-content { background: #ffffff; color: #111; border-top-left-radius: 2px; }
+        .bubble-container.self .bubble-content { background: #a9e976; color: #111; border-top-right-radius: 2px; } /* LINE经典自发绿 */
+        .chat-img { max-width: 140px; max-height: 140px; border-radius: 8px; margin-top: 3px; cursor: pointer; display: block; }
+
+        /* 7. 完美还原：粉紫色复古像素风格底栏 (带有糖糖小彩蛋) */
+        .bottom-nav-bar {
+            background: var(--purple-nav); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)) 10px;
+            display: flex; justify-content: space-around; align-items: center; border-top: 1px solid #dcd1ed; flex-shrink: 0; z-index: 999;
+        }
+        .nav-item-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; color: #5c4e75; cursor: pointer; flex: 1; text-decoration: none; position: relative; }
+        .nav-pixel-icon { font-size: 20px; line-height: 1; transition: transform 0.1s; }
+        .nav-item-btn:active .nav-pixel-icon { transform: scale(1.2); }
+        .nav-item-btn span { font-size: 10px; font-weight: 500; }
+        
+        /* 还原截图中的消息红点红标 */
+        .nav-badge { position: absolute; top: -4px; right: 18px; background: #ff3b30; color: white; font-size: 9px; font-weight: bold; min-width: 15px; height: 15px; border-radius: 10px; display: flex; justify-content: center; align-items: center; padding: 0 3px; }
+
+        /* 输入区隔离栏 */
+        .input-inline-bar { background: #ffffff; padding: 8px 12px; display: flex; align-items: center; gap: 8px; border-top: 1px solid #edf2f5; flex-shrink: 0; }
+        .line-input { flex: 1; background: #f5f6f8; border: 1px solid #eef0f2; padding: 9px 15px; border-radius: 20px; color: #333; font-size: 13.5px; outline: none; }
+        .line-input:focus { background: #fff; border-color: var(--line-cyan); }
+
+        /* 8. 高级大图放大缩小查看灯箱 */
+        .lightbox-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(10,15,20,0.96); z-index: 10000; display: none; flex-direction: column; justify-content: center; align-items: center; }
+        .lightbox-close { position: absolute; top: 20px; right: 25px; color: #ff007f; font-size: 15px; font-weight: bold; cursor: pointer; }
+        .lightbox-wrap { max-width: 90%; max-height: 75%; display: flex; justify-content: center; align-items: center; transition: transform 0.15s ease; }
+        .lightbox-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; box-shadow: 0 5px 25px rgba(0,0,0,0.5); }
+        .lightbox-bars { position: absolute; bottom: 35px; display: flex; gap: 25px; background: rgba(255,255,255,0.08); padding: 8px 20px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); }
+        .zoom-ctrl { background: transparent; border: none; color: var(--neon-cyan); font-size: 18px; cursor: pointer; width: 30px; }
+
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+        @keyframes popBounce { 0% { transform: scale(0.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="lightbox-overlay" id="lightboxOverlay">
+    <div class="lightbox-close" onclick="closeLightbox()">✕ CLOSE</div>
+    <div class="lightbox-wrap" id="lightboxWrap">
+        <img src="" id="targetBigImg" alt="大图">
+    </div>
+    <div class="lightbox-bars">
+        <button class="zoom-ctrl" onclick="changeZoom(0.25)">＋</button>
+        <button class="zoom-ctrl" onclick="resetZoom()">🔄</button>
+        <button class="zoom-ctrl" onclick="changeZoom(-0.25)">－</button>
+    </div>
+</div>
+
+<div class="login-overlay" id="loginOverlay">
+    <div class="login-box">
+        <h2>LINE 秘密群聊登录</h2>
+        <div class="avatar-preview-wrap">
+            <div class="avatar-box" onclick="document.getElementById('avatarSelector').click()" id="avatarBoxWrap">
+                <svg viewBox="0 0 1024 1024"><path d="M512 512c141.4 0 256-114.6 256-256S653.4 0 512 0 256 114.6 256 256s114.6 256 256 256zM512 614.4c-243.2 0-512 121.6-512 364.8v44.8h1024v-44.8c0-243.2-268.8-364.8-512-364.8z"/></svg>
+            </div>
+            <span style="font-size:11px; color:#98a6ae;">点击上方上传你的自定义头像</span>
+            <input type="file" id="avatarSelector" accept="image/*" style="display:none;" onchange="readAvatar(this)">
+        </div>
+        <input type="text" class="nickname-input" id="nicknameInput" value="聖桜霊羽" placeholder="群聊昵称 (支持中文)">
+        <button class="enter-btn" onclick="enterLineChatroom()">激活动态网络语音进房</button>
+    </div>
+</div>
+
+<div class="room-container">
+    
+    <div class="header-profile-section">
+        <div class="dynamic-island" onclick="toggleMicHardware()">
+            <div class="island-dot" id="islandDot"></div>
+            <span id="islandText">点击灵动岛上麦 🔇</span>
+        </div>
+        
+        <div class="header-user-row">
+            <div class="header-info-left">
+                <h2 id="domMyName">聖桜霊羽</h2>
+                <p id="domMyStatus">人は悲しみから堂々と出てくるのが芸術家です</p>
+            </div>
+            <div class="header-avatar-right" id="domMyAvatar">
+                <svg viewBox="0 0 1024 1024">${DEFAULT_SVG_INNER}</svg>
+            </div>
+        </div>
+    </div>
+
+    <div class="line-notice-dropdown" onclick="toggleVolumePane()">
+        <span>🎵 LINE 降噪增强及双向音量调校控制台</span>
+        <span id="dropArrow" style="transition: transform 0.2s;">∨</span>
+    </div>
+    
+    <div class="volume-pane" id="volumePane">
+        <div class="volume-row">
+            <span>🎤 麦克风增益</span>
+            <input type="range" class="vol-slider" id="micSlider" min="0" max="100" value="100" oninput="setMicVolume(this.value)">
+        </div>
+        <div class="volume-row">
+            <span>🔊 队友总音量</span>
+            <input type="range" class="vol-slider" id="masterSlider" min="0" max="100" value="80" oninput="setMasterVolume(this.value)">
+        </div>
+    </div>
+
+    <div class="seats-list-container">
+        <div class="list-section-title">活跃语音麦位名单 (双击执行拍一拍)</div>
+        <div id="seatsListDom"></div>
+    </div>
+
+    <div class="chat-area" id="chatArea">
+        <div class="msg-system">【系统】已就绪声网 48kHz 电竞采样硬件算法降噪。双击上方任何座位即可触发物理摇晃拍一拍。</div>
+    </div>
+
+    <div class="input-inline-bar">
+        <span style="font-size:20px; cursor:pointer;" onclick="document.getElementById('imgFileSlot').click()">🖼️</span>
+        <input type="file" id="imgFileSlot" accept="image/*" style="display:none;" onchange="sendCompressedImg(this)">
+        <input type="text" class="line-input" id="msgInput" placeholder="输入消息..." autocomplete="off">
+        <button class="btn" style="background:var(--line-cyan); border:none; color:#fff; padding:6px 12px; border-radius:12px; font-size:12px; font-weight:bold; cursor:pointer;" onclick="sendTextMsg()">发送</button>
+    </div>
+
+    <div class="bottom-nav-bar">
+        <div class="nav-item-btn">
+            <div class="nav-pixel-icon">💻</div>
+            <span>主頁</span>
+        </div>
+        <div class="nav-item-btn">
+            <div class="nav-badge">54</div>
+            <div class="nav-pixel-icon">💬</div>
+            <span>聊天</span>
+        </div>
+        <div class="nav-item-btn" onclick="sendQuickFeat('🙏 阿门')">
+            <div class="nav-pixel-icon">▶</div>
+            <span>阿门</span>
+        </div>
+        <div class="nav-item-btn" onclick="triggerSuperChat()">
+            <div class="nav-badge">N</div>
+            <div class="nav-pixel-icon">📋</div>
+            <span>赤字SC</span>
+        </div>
+        <div class="nav-item-btn" onclick="leaveRoom()">
+            <div class="nav-pixel-icon">📁</div>
+            <span>退出</span>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const DEFAULT_SVG_INNER = `<path d="M512 512c141.4 0 256-114.6 256-256S653.4 0 512 0 256 114.6 256 256s114.6 256 256 256zM512 614.4c-243.2 0-512 121.6-512 364.8v44.8h1024v-44.8c0-243.2-268.8-364.8-512-364.8z" fill="#ccd6dd"/>`;
+    const AGORA_APP_ID = "3adf636b90314ac3901887e1560c0db5"; 
+    const CHANNEL_NAME = "line_retro_style_room";
+
+    let mqttClient = null, agoraClient = null, localAudioTrack = null;
+    let myCustomAvatar = "", zoomScale = 1, isMuted = true;
+    let roomUsers = {};
+
+    function readAvatar(input) {
+        if(!input.files || !input.files[0]) return;
+        compressCanvasImg(input.files[0], 100, 0.8, function(base64) {
+            myCustomAvatar = base64;
+            document.getElementById('avatarBoxWrap').innerHTML = `<img src="${base64}">`;
+        });
+    }
+
+    function compressCanvasImg(file, bound, q, callback) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const img = new Image();
+            img.onload = function() {
+                const cvs = document.createElement('canvas');
+                let w = img.width, h = img.height;
+                if (w > h) { if (w > bound) { h *= bound / w; w = bound; } }
+                else { if (h > bound) { w *= bound / h; h = bound; } }
+                cvs.width = w; cvs.height = h;
+                cvs.getContext('2d').drawImage(img, 0, 0, w, h);
+                callback(cvs.toDataURL('image/jpeg', q));
+            }
+            img.src = e.target.result;
+        }
+        reader.readAsDataURL(file);
+    }
+
+    function sendCompressedImg(input) {
+        if(!input.files || !input.files[0]) return;
+        compressCanvasImg(input.files[0], 250, 0.7, function(b64) {
+            publishMqtt({ type: 'img', sender: myName, avatar: myCustomAvatar, payload: b64 });
+        });
+        input.value = '';
+    }
+
+    // 灯箱放大缩小控制逻辑
+    function openLightbox(src) {
+        document.getElementById('targetBigImg').src = src;
+        document.getElementById('lightboxOverlay').style.display = 'flex';
+        resetZoom();
+    }
+    function closeLightbox() { document.getElementById('lightboxOverlay').style.display = 'none'; }
+    function changeZoom(step) {
+        zoomScale = Math.max(0.5, Math.min(4, zoomScale + step));
+        document.getElementById('lightboxWrap').style.transform = `scale(${zoomScale})`;
+    }
+    function resetZoom() { zoomScale = 1; document.getElementById('lightboxWrap').style.transform = 'scale(1)'; }
+
+    function toggleVolumePane() {
+        const pane = document.getElementById('volumePane');
+        const arrow = document.getElementById('dropArrow');
+        if(pane.style.display === 'flex') {
+            pane.style.display = 'none'; arrow.style.transform = 'rotate(0deg)';
+        } else {
+            pane.style.display = 'flex'; arrow.style.transform = 'rotate(180deg)';
+        }
+    }
+
+    function enterLineChatroom() {
+        const input = document.getElementById('nicknameInput').value.trim();
+        if(!input) { alert("网名不能为空哦"); return; }
+        myName = input;
+        
+        // 核心处理：转换为纯数字合规 UID 以接入声网，完美避免中文昵称报 INVALID_PARAMS 参数冲突错误
+        myAgoraUid = Math.floor(Math.random() * 89999) + 10000;
+
+        document.getElementById('loginOverlay').style.display = 'none';
+        
+        // 改写头部个人信息状态
+        document.getElementById('domMyName').innerText = myName;
+        if(myCustomAvatar) document.getElementById('domMyAvatar').innerHTML = `<img src="${myCustomAvatar}">`;
+
+        renderBlankSeats();
+        initMqttGateway();
+        initAgoraEngine();
+
+        document.getElementById('msgInput').addEventListener('keypress', function(e) {
+            if(e.key === 'Enter') { sendTextMsg(); this.blur(); }
+        });
+    }
+
+    function renderBlankSeats() {
+        const list = document.getElementById('seatsListDom');
+        list.innerHTML = '';
+        // 渲染4个精细的横向流麦位行（高度还原LINE截图列表质感）
+        for(let i = 1; i <= 4; i++) {
+            list.innerHTML += `
+                <div class="seat-row-item" id="seat_row_${i}">
+                    <div class="seat-pop-txt" id="pop_txt_${i}">🎉</div>
+                    <div class="seat-left-info">
+                        <div class="seat-avatar-container">
+                            <svg viewBox="0 0 1024 1024">${DEFAULT_SVG_INNER}</svg>
+                        </div>
+                        <div class="seat-meta-text">
+                            <h4>空闲麦位</h4>
+                            <p class="seat-sub-desc">等待连麦人员加入频道...</p>
+                        </div>
+                    </div>
+                    <div class="seat-status-right">
+                        <span class="seat-idx-label">${i === 1 ? '房主' : i + '麦'}</span> ❯
+                    </div>
+                </div>
+            `;
+        }
+    }
+
+    function bindDblClickToPoke() {
+        const users = Object.keys(roomUsers);
+        users.forEach((username, idx) => {
+            if(idx >= 4) return;
+            const rowDom = document.getElementById(`seat_row_${idx + 1}`);
+            if(rowDom) {
+                rowDom.ondblclick = null;
+                rowDom.ondblclick = () => {
+                    publishMqtt({ type: 'poke', trigger: myName, target: username });
+                };
+            }
+        });
+    }
+
+    // --- 🔊 声网核心驱动音量与高级硬件降噪调配 ---
+    async function initAgoraEngine() {
+        try {
+            agoraClient = AgoraRTC.createClient({ mode: "rtc", codec: "vp8" });
+
+            agoraClient.on("user-published", async (user, mediaType) => {
+                await agoraClient.subscribe(user, mediaType);
+                if (mediaType === "audio") { 
+                    user.audioTrack.play(); 
+                    let masterVol = document.getElementById('masterSlider').value;
+                    user.audioTrack.setVolume(parseInt(masterVol));
+                }
+            });
+
+            // 智能波形采样分贝计（用于精准触发 LINE 流式行的发言绿圈发光）
+            agoraClient.enableAudioVolumeIndicator();
+            agoraClient.on("volume-indicator", volumes => {
+                volumes.forEach(vol => {
+                    const users = Object.keys(roomUsers);
+                    const name = users.find(u => roomUsers[u].agoraUid == vol.uid);
+                    const idx = users.indexOf(name);
+                    if(idx !== -1 && idx < 4) {
+                        const row = document.getElementById(`seat_row_${idx + 1}`);
+                        if(row) row.classList.toggle('speaking', vol.level > 6);
+                    }
+                });
+            });
+
+        } catch (e) { alert("声网加载失败，请确保在 HTTPS 安全路径下测试打开！"); }
+    }
+
+    function setMicVolume(val) {
+        if(localAudioTrack) localAudioTrack.setVolume(parseInt(val));
+    }
+
+    function setMasterVolume(val) {
+        if(!agoraClient) return;
+        agoraClient.remoteUsers.forEach(u => {
+            if(u.audioTrack) u.audioTrack.setVolume(parseInt(val));
+        });
+    }
+
+    async function toggleMicHardware() {
+        if(!agoraClient) return;
+        isMuted = !isMuted;
+        
+        const dot = document.getElementById('islandDot');
+        const txt = document.getElementById('islandText');
+
+        try {
+            if(!localAudioTrack) {
+                // 🍎【高级网络音频核心约束】：全开硬件录音降噪，截断杂音啸叫
+                localAudioTrack = await AgoraRTC.createMicrophoneAudioTrack({
+                    AEC: true, ANS: true, AGC: true, audioSampleRate: 48000
+                });
+                await agoraClient.publish([localAudioTrack]);
+            }
+
+            await localAudioTrack.setEnabled(!isMuted);
+
+            if(isMuted) {
+                dot.className = "island-dot"; txt.innerText = "点击灵动岛上麦 🔇";
+                appendSystemNotice("麦克风关闭");
+            } else {
+                // 每次恢复开麦，同步校准麦克风增益条
+                let currentMicGain = document.getElementById('micSlider').value;
+                localAudioTrack.setVolume(parseInt(currentMicGain));
+
+                dot.className = "island-dot active"; txt.innerText = "正在连麦通话中 🎙️";
+                appendSystemNotice("高级网络降噪麦克风已就绪，实时说话中...");
+            }
+
+            publishMqtt({ type: 'mic', user: myName, isMuted: isMuted });
+
+        } catch (err) {
+            isMuted = true;
+            dot.className = "island-dot"; txt.innerText = "点击灵动岛上麦 🔇";
+            alert("硬件轨道获取失败！请确信：1.当前处于 https:// 网址中。2.放行了设备录音权限。");
+        }
+    }
+
+    // --- 数据同步层 (MQTT) ---
+    function initMqttGateway() {
+        const brokerUrl = 'wss://broker.emqx.io:8084/mqtt'; 
+        mqttClient = mqtt.connect(brokerUrl, { connectTimeout: 5000, clientId: 'line_rt_' + Math.random().toString(16).substr(2, 7) });
+
+        mqttClient.on('connect', () => {
+            mqttClient.subscribe(CHANNEL_NAME);
+            publishMqtt({ type: 'join', user: myName, agoraUid: myAgoraUid, avatar: myCustomAvatar, isMuted: isMuted });
+        });
+
+        mqttClient.on('message', (topic, packet) => {
+            try {
+                const data = JSON.parse(packet.toString());
+                if(data.type === 'join') {
+                    roomUsers[data.user] = { agoraUid: data.agoraUid, avatar: data.avatar, isMuted: data.isMuted };
+                    syncSeatsUi();
+                    appendSystemNotice(`【通知】${data.user} 跨端加入了群组房间`);
+                    if(data.user !== myName) {
+                        publishMqtt({ type: 'sync_resp', user: myName, agoraUid: myAgoraUid, avatar: myCustomAvatar, isMuted: isMuted });
+                    }
+                }
+                else if(data.type === 'sync_resp') {
+                    roomUsers[data.user] = { agoraUid: data.agoraUid, avatar: data.avatar, isMuted: data.isMuted };
+                    syncSeatsUi();
+                }
+                else if(data.type === 'chat') {
+                    appendLineBubble(data.sender, data.avatar, data.payload, false);
+                }
+                else if(data.type === 'img') {
+                    appendLineBubble(data.sender, data.avatar, data.payload, true);
+                }
+                else if(data.type === 'mic') {
+                    if(roomUsers[data.user]) roomUsers[data.user].isMuted = data.isMuted;
+                    syncSeatsUi();
+                }
+                else if(data.type === 'poke') {
+                    appendSystemNotice(`✨【拍一拍】${data.trigger} 拍了拍 ${data.target} 并且高呼阿美莉卡大红心！`);
+                    triggerSeatPokeAnimation(data.target, "⚡ 绝赞");
+                }
+                else if(data.type === 'sc') {
+                    appendScBox(data.sender, data.amount);
+                }
+                else if(data.type === 'leave') {
+                    delete roomUsers[data.user];
+                    syncSeatsUi();
+                }
+            }catch(e){}
+        });
+    }
+
+    function syncSeatsUi() {
+        renderBlankSeats();
+        const users = Object.keys(roomUsers);
+        users.forEach((username, index) => {
+            if(index >= 4) return;
+            const row = document.getElementById(`seat_row_${index + 1}`);
+            if(row) {
+                const avatarBox = row.querySelector('.seat-avatar-container');
+                if(roomUsers[username].avatar) {
+                    avatarBox.innerHTML = `<img src="${roomUsers[username].avatar}">`;
+                }
+                row.querySelector('.seat-meta-text h4').innerText = username;
+                const subText = row.querySelector('.seat-sub-desc');
+                
+                if(!roomUsers[username].isMuted) {
+                    subText.innerText = "🎙️ 正在开麦连麦中";
+                    subText.style.color = "#06C755";
+                } else {
+                    subText.innerText = "🔇 闭麦下线状态";
+                    subText.style.color = "#8e9aa2";
+                }
+            }
+        });
+        bindDblClickToPoke();
+    }
+
+    function triggerSeatPokeAnimation(username, popText) {
+        const users = Object.keys(roomUsers);
+        const index = users.indexOf(username);
+        if(index !== -1 && index < 4) {
+            const pop = document.getElementById(`pop_txt_${index + 1}`);
+            if(pop) {
+                pop.innerText = popText; pop.style.display = 'block';
+                setTimeout(() => { pop.style.display = 'none'; }, 2200);
+            }
+        }
+    }
+
+    function sendQuickFeat(val) { publishMqtt({ type: 'chat', sender: myName, avatar: myCustomAvatar, payload: val }); }
+    function triggerSuperChat() {
+        const money = Math.floor(Math.random() * 899) + 100;
+        publishMqtt({ type: 'sc', sender: myName, amount: money });
+    }
+
+    function sendTextMsg() {
+        const input = document.getElementById('msgInput');
+        const text = input.value.trim();
+        if(!text) return;
+        publishMqtt({ type: 'chat', sender: myName, avatar: myCustomAvatar, payload: text });
+        input.value = '';
+    }
+
+    function publishMqtt(obj) {
+        if(mqttClient && mqttClient.connected) mqttClient.publish(CHANNEL_NAME, JSON.stringify(obj), { qos: 0 });
+    }
+
+    function appendLineBubble(sender, avatarB64, content, isImg) {
+        const chatArea = document.getElementById('chatArea');
+        const isSelf = sender === myName;
+        
+        const container = document.createElement('div');
+        container.className = `bubble-container ${isSelf ? 'self' : 'other'}`;
+
+        if(!isSelf) {
+            container.innerHTML += avatarB64 ? `<img class="bubble-avatar" src="${avatarB64}">` : `<div class="bubble-avatar" style="background:#e0e5e8; display:flex; align-items:center; justify-content:center;">🛸</div>`;
+        }
+
+        const wrap = document.createElement('div');
+        wrap.className = 'bubble-main-wrap';
+        if(!isSelf) wrap.innerHTML += `<span class="bubble-name">${sender}</span>`;
+
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble-content';
+
+        if(isImg) {
+            const img = document.createElement('img');
+            img.className = 'chat-img'; img.src = content;
+            // 绑定高级灯箱双档放大缩小组件
+            img.onclick = () => openLightbox(content);
+            bubble.appendChild(img);
+        } else {
+            const t = document.createElement('span'); t.textContent = content;
+            bubble.appendChild(t);
+        }
+
+        wrap.appendChild(bubble); container.appendChild(wrap);
+        chatArea.appendChild(container);
+        chatArea.scrollTo({ top: chatArea.scrollHeight, behavior: 'smooth' });
+    }
+
+    function appendScBox(sender, amt) {
+        const chatArea = document.getElementById('chatArea');
+        const msg = document.createElement('div');
+        msg.className = 'msg-superchat';
+        msg.innerText = `💸 赤字SuperChat：[${sender}] 打赏了超天酱 ￥${amt} 元！并狂热呐喊：阿美莉卡大红心！`;
+        chatArea.appendChild(msg);
+        chatArea.scrollTo({ top: chatArea.scrollHeight, behavior: 'smooth' });
+    }
+
+    function appendSystemNotice(text) {
+        const chatArea = document.getElementById('chatArea');
+        const msgDiv = document.createElement('div'); msgDiv.className = 'msg-item msg-system';
+        msgDiv.textContent = text; chatArea.appendChild(msgDiv);
+        chatArea.scrollTop = chatArea.scrollHeight;
+    }
+
+    function leaveRoom() {
+        if(confirm('要退回大统一局域网重置档案吗？')) {
+            publishMqtt({ type: 'leave', user: myName }); window.location.reload();
+        }
+    }
+</script>
+</body>
+</html>
